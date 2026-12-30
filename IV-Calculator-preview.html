@@ -1,0 +1,96 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IV Infusion Calculator</title>
+<style>
+:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:#f3f6f7;color:#10242b}
+main{max-width:480px;margin:auto;padding:12px 12px 120px}h1{font-size:19px;margin:0 0 8px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}label{display:block;font-size:12px;color:#47606a}
+input,select{width:100%;font:18px system-ui;padding:8px;border:1px solid #9db2ba;border-radius:6px;background:#fff;color:inherit;margin-top:2px}
+button{font:14px system-ui;padding:9px 12px;border:1px solid #0b6e75;border-radius:6px;background:#fff;color:#0b6e75}button.on{background:#0b6e75;color:#fff}
+.seg{display:grid;grid-template-columns:1fr 1fr;margin:8px 0}.chips{display:flex;flex-wrap:wrap;gap:6px}
+#ref{font-size:13px;border-left:3px solid #0b6e75;padding-left:8px}#ref p{margin:3px 0}
+#screen{background:#0d2b30;color:#c9fff0;border-radius:8px;padding:12px;margin-top:10px;text-align:center}#big{font-size:38px;font-weight:700;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;background:#fff}td{padding:6px 8px;border-bottom:1px solid #dde6e9}td+td{text-align:right;font-weight:600}
+.w{background:#fff1d6;color:#6b4100;padding:8px;border-radius:6px;margin:8px 0}.err{color:#a11d2a;font-size:13px}
+footer{position:fixed;bottom:0;left:0;right:0;background:#10242b;color:#fff;font-size:11px;padding:7px 10px}[hidden]{display:none!important}
+</style>
+<main><h1>IV Infusion Calculator</h1>
+<label>Medication<select id="drug"></select></label><label>Clinical indication<select id="ind"></select></label>
+<div id="ref"></div>
+<div class="seg" id="mode"><button data-v="fwd">Dose → Pump rate</button><button data-v="rev">Pump rate → Dose</button></div>
+<div class="g"><label><span id="wl"></span><input id="weight" inputmode="decimal"></label><label id="rl">Current pump rate (mL/hr)<input id="rate" inputmode="decimal"></label><label id="dl"><span id="dt"></span><input id="dose" inputmode="decimal"></label></div>
+<div id="fw"><div class="chips" id="chips"></div><div class="seg" id="per"><button data-v="min">per minute</button><button data-v="h">per hour</button></div></div>
+<div class="g"><label>Number of ampoules<input id="n" inputmode="decimal"></label><label>Content per ampoule<input id="amp" inputmode="decimal"></label><label>Strength unit<select id="su"></select></label><label>Final volume, made up to (mL)<input id="vol" inputmode="decimal"></label></div>
+<div class="err" id="err" role="alert"></div><div id="warn" aria-live="polite"></div><div id="out"></div>
+<div class="g"><button id="copy">Copy results</button><button id="reset">Reset</button></div></main>
+<footer>This application is a mathematical infusion calculator and does not replace clinical judgement, prescribing guidance or local protocols. Verify drug preparation, concentration, dose, route and pump settings independently before administration. Adult references only.</footer>
+<script>const I=(name,wt,start,lo,hi,chips,tip,warn)=>({name,wt,start,lo,hi,chips,tip,warn});
+const DRUGS=[
+{name:'Noradrenaline',unit:'mcg',amp:4,su:'mg',ind:[I('Shock / hypotension',true,'0.05–0.15',0.05,1.5,[0.05,0.1,0.2,0.5,1,1.5],'Titrate every 2–5 min by 0.05–0.1 mcg/kg/min to the MAP target (usually ≥65 mmHg).','Doses are noradrenaline BASE. 8 mg tartrate = 4 mg base; a "4 mg tartrate" ampoule holds only 2 mg base. Check the label. Central line preferred; watch for extravasation. Correct hypovolaemia.')]},
+{name:'Vasopressin',unit:'units',amp:20,su:'units',ind:[I('Septic shock adjunct',false,'0.01',0.01,0.03,[0.01,0.02,0.03],'Add to noradrenaline; often run fixed at 0.03. If titrating, step by 0.005–0.01 units/min every 10–15 min.','Not a sole or first-line vasopressor. Risk of digital, gut and myocardial ischaemia and hyponatraemia. Wean cautiously.')]},
+{name:'Adrenaline',unit:'mcg',amp:1,su:'mg',ind:[I('Refractory shock',true,'0.01–0.2',0.01,0.5,[0.01,0.05,0.1,0.2,0.5],'Titrate every 5–10 min by 0.01–0.05 mcg/kg/min to MAP and perfusion.','Tachyarrhythmia, ischaemia, raised lactate and glucose, low potassium. Central line preferred. Not the cardiac arrest bolus.'),I('Symptomatic bradycardia',false,'2',2,10,[2,5,10],'Titrate every 2–5 min to heart rate, BP and perfusion.','For atropine failure or as a bridge to pacing. Arrhythmia, ischaemia, hypertension.')]},
+{name:'Isoprenaline',unit:'mcg',amp:0.2,su:'mg',ind:[I('Symptomatic bradycardia / AV block',false,'2–5',2,10,[2,5,10],'Titrate every 2–5 min to heart rate and perfusion.','May drop BP. Tachyarrhythmia. Avoid in active ischaemia or digoxin toxicity. Arrange pacing.'),I('Selected shock states',false,'0.5–5',0.5,5,[0.5,1,2,5],'Titrate to heart rate, BP and perfusion.','Vasodilator: ensure adequate filling. Avoid in ischaemia or marked tachycardia.')]},
+{name:'Dopamine',unit:'mcg',amp:200,su:'mg',ind:[I('Shock / haemodynamic support',true,'2–5',2,20,[2,5,10,15,20],'Titrate every 5–10 min by 2–5 mcg/kg/min.','Not first-line in septic shock; more arrhythmias than noradrenaline. No renal-protective dose. Extravasation risk.'),I('Symptomatic bradycardia',true,'5',5,20,[5,10,15,20],'Titrate every 2–5 min to heart rate and perfusion.','For atropine failure or as a bridge to pacing. Tachyarrhythmia, ischaemia.')]}];
+const F={mcg:1,mg:1000,g:1e6,units:1};
+const num=s=>/^\s*(\d+\.?\d*|\.\d+)\s*$/.test(s??'')&&+s>0&&isFinite(+s)?+s:null;
+const fmt=x=>x>=100?String(+x.toFixed(1)):x>=1?String(+x.toFixed(2)):String(+x.toPrecision(3));
+const dur=h=>{const m=Math.round(h*60);return m<1?'< 1 min':`${Math.floor(m/60)} h ${m%60} min`};
+function calc(o){
+ const d=DRUGS[o.drug],i=d.ind[o.ind],e={};
+ const need=(k,label)=>{const v=num(o[k]);if(v===null)e[k]=`Enter ${label} above 0.`;return v};
+ const n=need('n','number of ampoules'),amp=need('amp','content per ampoule'),vol=need('vol','final volume');
+ if((d.unit==='units')!==(o.su==='units')||!F[o.su])e.su='Strength unit does not match this drug.';
+ let kg=num(o.weight);
+ if(kg===null&&String(o.weight??'').trim())e.weight='Weight ignored or invalid: enter kg above 0.';
+ const fwd=o.mode==='fwd';
+ if(fwd&&i.wt&&kg===null)e.weight='Enter patient weight above 0 kg.';
+ const x=fwd?need('dose','a dose'):need('rate','the pump rate');
+ if(Object.keys(e).some(k=>fwd||k!=='weight'))return{errors:e};
+ const total=n*amp*F[o.su],conc=total/vol;
+ const perMin=fwd?(o.per==='h'?x/60:x)*(i.wt?kg:1):x*conc/60;
+ const rate=fwd?perMin*60/conc:x,perKg=kg?perMin/kg:null;
+ const v=i.wt?perKg:perMin;
+ const range=v===null?'unknown':v<i.lo*(1-1e-9)?'below':v>i.hi*(1+1e-9)?'above':'in';
+ return{errors:e,total,conc,rate,perMin,perHr:perMin*60,perKg,hours:vol/rate,range,unit:d.unit,wt:i.wt};
+}
+if(typeof module!=='undefined')module.exports={DRUGS,calc,num,fmt,dur};
+</script>
+<script>
+const $=id=>document.getElementById(id),S={mode:'fwd',per:'min',ack:false};let text='';
+const opts=(el,a)=>el.innerHTML=a.map((t,i)=>`<option value="${i}">${t}</option>`).join('');
+const cur=()=>DRUGS[$('drug').value],ci=()=>cur().ind[$('ind').value];
+function setDrug(){const d=cur();opts($('ind'),d.ind.map(i=>i.name));$('su').innerHTML=(d.unit==='units'?['units']:['mcg','mg','g']).map(u=>`<option>${u}</option>`).join('');$('su').value=d.su;$('amp').value=d.amp;$('n').value=1;$('vol').value=50;$('rate').value='';setInd()}
+function setInd(){$('dose').value='';S.ack=false;draw()}
+function draw(){
+ const d=cur(),i=ci(),f=S.mode==='fwd',k=S.per==='h'?60:1,du=d.unit+(i.wt?'/kg':'')+'/'+(S.per==='h'?'hr':'min'),base=d.unit+(i.wt?'/kg':'')+'/min';
+ $('ref').innerHTML=`<p><b>Start:</b> ${i.start} ${base}. <b>Range:</b> ${i.lo}–${i.hi} ${base}${i.wt?'':' (fixed dose, not weight-based)'}</p><p><b>Titration:</b> ${i.tip}</p><p><b>Caution:</b> ${i.warn}</p>`;
+ for(const g of['mode','per'])for(const b of $(g).children)b.className=b.dataset.v===S[g]?'on':'';
+ $('fw').hidden=$('dl').hidden=!f;$('rl').hidden=f;$('wl').textContent='Weight (kg)'+(f&&i.wt?'':', optional');$('dt').textContent=`Prescribed dose (${du})`;
+ $('chips').innerHTML=i.chips.map(c=>`<button data-c="${+(c*k).toFixed(4)}">${+(c*k).toFixed(4)}</button>`).join('');
+ const o={mode:S.mode,per:S.per,drug:$('drug').value,ind:$('ind').value};for(const id of['weight','rate','dose','n','amp','su','vol'])o[id]=$(id).value;
+ const r=calc(o),started=$(f?'dose':'rate').value.trim();
+ $('err').innerHTML=Object.entries(r.errors).filter(([key])=>started||!['dose','rate','weight'].includes(key)).map(x=>x[1]).join('<br>');
+ $('out').innerHTML=$('warn').innerHTML=text='';$('copy').disabled=true;
+ if(r.total===undefined)return;
+ const w=[];const u=d.unit;
+ if(r.range==='below'||r.range==='above')w.push(`Dose is ${r.range.toUpperCase()} the reference range (${i.lo}–${i.hi} ${base}).`);
+ if(r.range==='unknown')w.push('Enter weight to compare this dose with the reference range.');
+ if(r.rate>100||r.rate<0.1)w.push('Unusual pump rate. Check dose, units and preparation.');
+ const kg=num($('weight').value);if(kg&&(kg<30||kg>250))w.push('Check weight. References are for adults.');
+ $('warn').innerHTML=w.map(t=>`<div class="w">${t}</div>`).join('');
+ if(f&&r.range!=='in'&&!S.ack){$('warn').innerHTML+='<button id="ack">I have checked this dose. Show result</button>';$('ack').onclick=()=>{S.ack=true;draw()};return}
+ const perKg=r.perKg===null?null:`${fmt(r.perKg)} ${u}/kg/min`,abs=`${fmt(r.perMin)} ${u}/min`;
+ const title=f?'Required pump rate':'Calculated delivered dose',big=f?`${fmt(r.rate)} mL/hr`:(i.wt&&perKg?perKg:abs);
+ const rows=[['Total drug in syringe',`${fmt(n2(r.total))} ${unitOf(r.total)}`],['Concentration',`${fmt(r.conc)} ${u}/mL`],['Pump rate',`${fmt(r.rate)} mL/hr`],['Delivered per hour',`${fmt(r.perHr)} ${u}/hr`],['Delivered per minute',abs],...(perKg?[['Weight-adjusted dose',perKg]]:[]),['Total infusion duration',dur(r.hours)]];
+ $('out').innerHTML=`<div id="screen"><div>${title}</div><div id="big">${big}</div></div><table>${rows.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join('')}</table>`;
+ text=[`${d.name}: ${i.name}`,`${title}: ${big}`,`Preparation: ${$('n').value} x ${$('amp').value} ${$('su').value} in ${$('vol').value} mL`,...(kg?[`Weight: ${kg} kg`]:[]),...rows.map(x=>x.join(': ')),...w,'Verify independently before administration.'].join('\n');$('copy').disabled=false;
+}
+const unitOf=t=>cur().unit==='units'?'units':t>=1000?'mg':'mcg',n2=t=>unitOf(t)==='mg'?t/1000:t;
+opts($('drug'),DRUGS.map(d=>d.name));
+$('drug').onchange=setDrug;$('ind').onchange=setInd;
+document.addEventListener('input',e=>{if(e.target.id!=='drug'&&e.target.id!=='ind'){S.ack=false;draw()}});
+$('mode').onclick=e=>{if(e.target.dataset.v){S.mode=e.target.dataset.v;S.ack=false;draw()}};
+$('per').onclick=e=>{const v=e.target.dataset.v;if(v&&v!==S.per){S.per=v;$('dose').value='';S.ack=false;draw()}};
+$('chips').onclick=e=>{if(e.target.dataset.c){$('dose').value=e.target.dataset.c;S.ack=false;draw()}};
+$('copy').onclick=()=>{if(window.Android)Android.copy(text);else navigator.clipboard.writeText(text);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy results',1500)};
+$('reset').onclick=()=>{S.mode='fwd';S.per='min';$('weight').value='';$('drug').value=0;setDrug();scrollTo(0,0)};
+setDrug();
+</script></html>
