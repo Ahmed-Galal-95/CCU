@@ -16,3 +16,4 @@ jobs:
         with:
           name: IV-Infusion-Calculator-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+.github/workflows/build.yml
